@@ -1,0 +1,383 @@
+---
+interface Props {
+  title: string;
+  dateLabel: string;
+  lang?: string;
+}
+
+const { title, dateLabel, lang = 'es' } = Astro.props;
+---
+
+<div
+  lang={lang}
+  class="notebook-root relative left-1/2 -translate-x-1/2 w-[min(calc(100vw-2rem),980px)]"
+  data-title={title}
+  data-date={dateLabel}
+>
+  <!-- Full semantic content for SEO, screen readers, and source template for pagination -->
+  <div class="sr-only" data-notebook-source>
+    <p class="diary-date">{dateLabel}</p>
+    <h2>{title}</h2>
+    <slot />
+  </div>
+
+  <!-- Offscreen column measurer -->
+  <div
+    aria-hidden="true"
+    class="fixed -left-[9999px] top-0 invisible pointer-events-none"
+    data-notebook-measurer-wrap
+  >
+    <div class="diary-flow" data-notebook-measurer></div>
+  </div>
+
+  <!-- Interactive open notebook -->
+  <div class="flex flex-col items-center">
+    <div class="notebook-shell w-full flex justify-center" data-notebook-stage>
+      <div class="notebook-book" data-notebook-book>
+        <div class="notebook-pages-wrap" data-notebook-pages>
+          <!-- Left page (desktop spread only) -->
+          <div
+            class="diary-paper diary-paper-left hidden cursor-pointer"
+            data-page-slot="left"
+            title="Previous page"
+          >
+            <div class="absolute overflow-hidden" data-page-viewport="left">
+              <div class="diary-flow" data-page-flow="left"></div>
+            </div>
+            <span
+              class="absolute bottom-2.5 left-4 font-mono text-[11px] opacity-40 pointer-events-none"
+              data-page-num="left"
+            ></span>
+          </div>
+
+          <!-- Center spine shadow (desktop spread only) -->
+          <div class="notebook-spine hidden" data-notebook-spine></div>
+
+          <!-- Right / Single page -->
+          <div
+            class="diary-paper diary-paper-right cursor-pointer"
+            data-page-slot="right"
+            title="Next page"
+          >
+            <div class="absolute overflow-hidden" data-page-viewport="right">
+              <div class="diary-flow" data-page-flow="right"></div>
+            </div>
+            <span
+              class="absolute bottom-2.5 right-4 font-mono text-[11px] opacity-40 pointer-events-none"
+              data-page-num="right"
+            ></span>
+          </div>
+
+          <!-- Animated turning page layer -->
+          <div class="page-turn-sheet hidden" data-page-turn></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subtle editorial navigation bar -->
+    <nav
+      aria-label="Notebook pages"
+      class="mt-6 flex items-center gap-6 text-[16px] text-ink/75 select-none"
+    >
+      <button
+        type="button"
+        data-nav="prev"
+        class="px-2 py-1 cursor-pointer hover:text-blood disabled:opacity-25 disabled:cursor-default transition-colors"
+      >
+        ← prev
+      </button>
+      <span class="font-mono text-[12px] tracking-wide opacity-70" data-nav="indicator">
+        1 / 1
+      </span>
+      <button
+        type="button"
+        data-nav="next"
+        class="px-2 py-1 cursor-pointer hover:text-blood disabled:opacity-25 disabled:cursor-default transition-colors"
+      >
+        next →
+      </button>
+    </nav>
+    <p class="mt-2 text-[13px] opacity-45 hidden sm:block">
+      click a page or use ← / → keys
+    </p>
+  </div>
+</div>
+
+<script>
+  function initNotebook(root: HTMLElement) {
+    const _source = root.querySelector<HTMLElement>('[data-notebook-source]');
+    const _measurer = root.querySelector<HTMLElement>('[data-notebook-measurer]');
+    const _leftSlot = root.querySelector<HTMLElement>('[data-page-slot="left"]');
+    const _rightSlot = root.querySelector<HTMLElement>('[data-page-slot="right"]');
+    const _leftVp = root.querySelector<HTMLElement>('[data-page-viewport="left"]');
+    const _rightVp = root.querySelector<HTMLElement>('[data-page-viewport="right"]');
+    const _leftFlow = root.querySelector<HTMLElement>('[data-page-flow="left"]');
+    const _rightFlow = root.querySelector<HTMLElement>('[data-page-flow="right"]');
+    const _leftNum = root.querySelector<HTMLElement>('[data-page-num="left"]');
+    const _rightNum = root.querySelector<HTMLElement>('[data-page-num="right"]');
+    const _spine = root.querySelector<HTMLElement>('[data-notebook-spine]');
+    const _turnSheet = root.querySelector<HTMLElement>('[data-page-turn]');
+    const _prevBtn = root.querySelector<HTMLButtonElement>('[data-nav="prev"]');
+    const _nextBtn = root.querySelector<HTMLButtonElement>('[data-nav="next"]');
+    const _indicator = root.querySelector<HTMLElement>('[data-nav="indicator"]');
+
+    if (
+      !_source || !_measurer || !_leftSlot || !_rightSlot || !_leftVp || !_rightVp ||
+      !_leftFlow || !_rightFlow || !_leftNum || !_rightNum || !_spine || !_turnSheet ||
+      !_prevBtn || !_nextBtn || !_indicator
+    ) {
+      return;
+    }
+
+    const source: HTMLElement = _source;
+    const measurer: HTMLElement = _measurer;
+    const leftSlot: HTMLElement = _leftSlot;
+    const rightSlot: HTMLElement = _rightSlot;
+    const leftVp: HTMLElement = _leftVp;
+    const rightVp: HTMLElement = _rightVp;
+    const leftFlow: HTMLElement = _leftFlow;
+    const rightFlow: HTMLElement = _rightFlow;
+    const leftNum: HTMLElement = _leftNum;
+    const rightNum: HTMLElement = _rightNum;
+    const spine: HTMLElement = _spine;
+    const turnSheet: HTMLElement = _turnSheet;
+    const prevBtn: HTMLButtonElement = _prevBtn;
+    const nextBtn: HTMLButtonElement = _nextBtn;
+    const indicator: HTMLElement = _indicator;
+
+    const html = source.innerHTML;
+    measurer.innerHTML = html;
+    leftFlow.innerHTML = html;
+    rightFlow.innerHTML = html;
+
+    const COL_GAP = 40;
+    let totalPages = 1;
+    let spread = true;
+    let currentStep = 0; // spread index on desktop, page index on mobile
+    let layout = {
+      line: 28,
+      fontSize: 17,
+      pageW: 460,
+      pageH: 560,
+      marginLeft: 44,
+      textW: 394,
+      textH: 476,
+    };
+
+    function ruledPaperStyle(el: HTMLElement, marginX: number, line: number) {
+      el.style.backgroundImage = [
+        `linear-gradient(90deg, transparent ${marginX}px, rgb(214 96 96 / 0.34) ${marginX}px, rgb(214 96 96 / 0.34) ${marginX + 1}px, transparent ${marginX + 1}px)`,
+        `repeating-linear-gradient(180deg, transparent 0, transparent ${line - 1}px, rgb(120 150 205 / 0.25) ${line - 1}px, rgb(120 150 205 / 0.25) ${line}px)`,
+      ].join(', ');
+      el.style.backgroundPosition = `0 0, 0 ${line - 2}px`;
+      el.style.backgroundSize = `100% 100%, 100% calc(100% - ${line}px)`;
+    }
+
+    function applyFlowVars(el: HTMLElement) {
+      el.style.width = `${layout.textW}px`;
+      el.style.height = `${layout.textH}px`;
+      el.style.columnWidth = `${layout.textW}px`;
+      el.style.columnGap = `${COL_GAP}px`;
+      el.style.fontSize = `${layout.fontSize}px`;
+      el.style.setProperty('--line', `${layout.line}px`);
+      el.style.setProperty('--page-h', `${layout.textH}px`);
+    }
+
+    function maxStep(): number {
+      return spread ? Math.max(0, Math.ceil(totalPages / 2) - 1) : Math.max(0, totalPages - 1);
+    }
+
+    function computeLayout() {
+      const availW = Math.max(290, root.clientWidth - 12);
+      spread = availW >= 720;
+      const line = spread ? 28 : 26;
+      const fontSize = spread ? 17 : 16;
+      const pageW = Math.floor(Math.min(spread ? availW / 2 : availW, 470));
+      const rows = Math.max(13, Math.min(20, Math.round((1.36 * pageW) / line)));
+      const pageH = rows * line + (spread ? 0 : 12);
+      const marginLeft = pageW < 380 ? 34 : 44;
+      const textW = pageW - marginLeft - 22;
+      const textH = (rows - 2) * line;
+
+      layout = { line, fontSize, pageW, pageH, marginLeft, textW, textH };
+
+      applyFlowVars(measurer);
+      applyFlowVars(leftFlow);
+      applyFlowVars(rightFlow);
+
+      // Measure actual paginated column count
+      const sw = measurer.scrollWidth;
+      totalPages = Math.max(1, Math.round((sw + COL_GAP) / (textW + COL_GAP)));
+      if (sw > totalPages * (textW + COL_GAP) - COL_GAP + 4) {
+        totalPages += 1;
+      }
+
+      const marginRuleX = marginLeft - 12;
+
+      if (spread) {
+        leftSlot.classList.remove('hidden');
+        spine.classList.remove('hidden');
+        rightSlot.classList.remove('diary-paper-single');
+        rightSlot.classList.add('diary-paper-right');
+
+        leftSlot.style.width = `${pageW}px`;
+        leftSlot.style.height = `${pageH}px`;
+        rightSlot.style.width = `${pageW}px`;
+        rightSlot.style.height = `${pageH}px`;
+
+        ruledPaperStyle(leftSlot, marginRuleX, line);
+        ruledPaperStyle(rightSlot, marginRuleX, line);
+
+        leftVp.style.top = `${line}px`;
+        leftVp.style.left = `${marginLeft}px`;
+        leftVp.style.width = `${textW}px`;
+        leftVp.style.height = `${textH}px`;
+
+        rightVp.style.top = `${line}px`;
+        rightVp.style.left = `${marginLeft}px`;
+        rightVp.style.width = `${textW}px`;
+        rightVp.style.height = `${textH}px`;
+      } else {
+        leftSlot.classList.add('hidden');
+        spine.classList.add('hidden');
+        rightSlot.classList.remove('diary-paper-right');
+        rightSlot.classList.add('diary-paper-single');
+
+        rightSlot.style.width = `${pageW}px`;
+        rightSlot.style.height = `${pageH}px`;
+        ruledPaperStyle(rightSlot, marginRuleX, line);
+
+        rightVp.style.top = `${line}px`;
+        rightVp.style.left = `${marginLeft}px`;
+        rightVp.style.width = `${textW}px`;
+        rightVp.style.height = `${textH}px`;
+      }
+
+      currentStep = Math.min(currentStep, maxStep());
+      renderPages();
+    }
+
+    function renderPages() {
+      const stride = layout.textW + COL_GAP;
+      if (spread) {
+        const leftIdx = currentStep * 2;
+        const rightIdx = leftIdx + 1;
+
+        leftFlow.style.transform = `translateX(${-leftIdx * stride}px)`;
+        leftNum.textContent = `${leftIdx + 1}`;
+
+        if (rightIdx < totalPages) {
+          rightFlow.style.visibility = 'visible';
+          rightFlow.style.transform = `translateX(${-rightIdx * stride}px)`;
+          rightNum.textContent = `${rightIdx + 1}`;
+          indicator.textContent = `${leftIdx + 1}–${rightIdx + 1} / ${totalPages}`;
+        } else {
+          rightFlow.style.visibility = 'hidden';
+          rightNum.textContent = '';
+          indicator.textContent = `${leftIdx + 1} / ${totalPages}`;
+        }
+      } else {
+        rightFlow.style.visibility = 'visible';
+        rightFlow.style.transform = `translateX(${-currentStep * stride}px)`;
+        rightNum.textContent = `${currentStep + 1}`;
+        indicator.textContent = `${currentStep + 1} / ${totalPages}`;
+      }
+
+      prevBtn.disabled = currentStep <= 0;
+      nextBtn.disabled = currentStep >= maxStep();
+
+      const pageHash = spread ? currentStep * 2 + 1 : currentStep + 1;
+      if (pageHash > 1) {
+        history.replaceState(null, '', `#p=${pageHash}`);
+      } else if (window.location.hash.startsWith('#p=')) {
+        history.replaceState(null, '', window.location.pathname);
+      }
+    }
+
+    let animTimer: number | undefined;
+    function animateTurn(dir: 'next' | 'prev') {
+      if (!spread) return;
+      window.clearTimeout(animTimer);
+      turnSheet.classList.remove('hidden', 'page-turn-next', 'page-turn-prev');
+      turnSheet.classList.add(dir === 'next' ? 'page-turn-next' : 'page-turn-prev');
+      turnSheet.style.transition = 'none';
+      turnSheet.style.opacity = '0.92';
+      turnSheet.style.transform = 'rotateY(0deg)';
+      void turnSheet.offsetWidth;
+      turnSheet.style.transition = 'transform 360ms cubic-bezier(0.32, 0.72, 0.24, 1), opacity 360ms ease';
+      turnSheet.style.transform = dir === 'next' ? 'rotateY(-160deg)' : 'rotateY(160deg)';
+      turnSheet.style.opacity = '0';
+      animTimer = window.setTimeout(() => {
+        turnSheet.classList.add('hidden');
+      }, 370);
+    }
+
+    function go(dir: 'next' | 'prev') {
+      if (dir === 'next' && currentStep < maxStep()) {
+        animateTurn('next');
+        currentStep += 1;
+        renderPages();
+      } else if (dir === 'prev' && currentStep > 0) {
+        animateTurn('prev');
+        currentStep -= 1;
+        renderPages();
+      }
+    }
+
+    // Restore hash page if present
+    const m = window.location.hash.match(/^#p=(\d+)$/);
+    if (m) {
+      const p = Math.max(1, parseInt(m[1], 10));
+      currentStep = window.innerWidth >= 760 ? Math.floor((p - 1) / 2) : p - 1;
+    }
+
+    prevBtn.addEventListener('click', () => go('prev'));
+    nextBtn.addEventListener('click', () => go('next'));
+
+    leftSlot.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('a')) return;
+      go('prev');
+    });
+
+    rightSlot.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('a')) return;
+      if (!spread) {
+        const rect = rightSlot.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        go(clickX < rect.width * 0.35 ? 'prev' : 'next');
+      } else {
+        go('next');
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') go('next');
+      if (e.key === 'ArrowLeft') go('prev');
+    });
+
+    // Touch swipe for mobile
+    let touchStartX = 0;
+    let touchStartY = 0;
+    rightSlot.addEventListener('touchstart', (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    rightSlot.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+        go(dx < 0 ? 'next' : 'prev');
+      }
+    }, { passive: true });
+
+    const ro = new ResizeObserver(() => computeLayout());
+    ro.observe(root);
+
+    computeLayout();
+    if (document.fonts) {
+      document.fonts.ready.then(() => computeLayout());
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>('.notebook-root').forEach(initNotebook);
+</script>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+  <rect width="600" height="600" fill="#161b22"/>
+  <rect x="36" y="42" width="528" height="516" rx="18" fill="#0d1117" stroke="#30363d" stroke-width="3"/>
+  <circle cx="72" cy="78" r="9" fill="#ff5f56"/>
+  <circle cx="102" cy="78" r="9" fill="#ffbd2e"/>
+  <circle cx="132" cy="78" r="9" fill="#27c93f"/>
+  <text x="64" y="160" font-family="monospace" font-size="24" fill="#39d353">$ ./gate.py --ci</text>
+  <text x="64" y="210" font-family="monospace" font-size="22" fill="#8b949e">spec.md .......... OK</text>
+  <text x="64" y="254" font-family="monospace" font-size="22" fill="#8b949e">complexity &lt;= 10 . OK</text>
+  <text x="64" y="298" font-family="monospace" font-size="22" fill="#8b949e">regression ....... OK</text>
+  <text x="64" y="342" font-family="monospace" font-size="22" fill="#8b949e">evaluator ........ PASS</text>
+  <rect x="64" y="396" width="330" height="58" rx="10" fill="#12261e" stroke="#39d353" stroke-width="2"/>
+  <text x="92" y="433" font-family="monospace" font-size="24" font-weight="700" fill="#39d353">0 ROLLBACKS · MAIN</text>
+</svg>

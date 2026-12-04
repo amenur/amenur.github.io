@@ -1,0 +1,68 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const posts = (await getCollection('thoughts', ({ data }) => !data.draft)).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+
+function formatDate(d: Date): string {
+  return d.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+---
+
+<BaseLayout title="amenur · thoughts" description="Notebook, thoughts, and engineering logs by amenur." lang="en">
+  <header class="w-full max-w-2xl mx-auto pt-12 sm:pt-20 pb-10 sm:pb-14 text-center">
+    <h1 class="text-[clamp(42px,8vw,68px)] font-normal leading-none tracking-[-0.015em]">
+      amenur
+    </h1>
+    <p class="mt-4 text-[clamp(18px,2.2vw,21px)] text-ink/70 italic">
+      Notes, field logs &amp; thoughts — kept like an open notebook.
+    </p>
+  </header>
+
+  <main class="flex-1 w-full max-w-2xl mx-auto">
+    <section aria-label="Thoughts">
+      <div class="border-t border-ink/15">
+        {posts.map((post) => (
+          <a
+            href={`/thoughts/${post.id}`}
+            class="group flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 py-5 border-b border-ink/15 no-underline transition-colors"
+          >
+            <span class="text-[clamp(20px,2.5vw,24px)] text-ink group-hover:text-blood transition-colors">
+              {post.data.title}
+            </span>
+            <time
+              datetime={post.data.date.toISOString()}
+              class="font-mono text-[12px] text-ink/50 shrink-0"
+            >
+              {formatDate(post.data.date)}
+            </time>
+          </a>
+        ))}
+      </div>
+    </section>
+  </main>
+
+  <footer class="w-full max-w-2xl mx-auto pt-14 pb-4 flex items-center justify-center gap-6 text-[17px] text-ink/75">
+    <a
+      href="https://github.com/amenur"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="no-underline hover:text-blood hover:underline underline-offset-4 decoration-1 transition-colors"
+    >
+      github
+    </a>
+    <span class="opacity-30">·</span>
+    <a
+      href="/rss.xml"
+      class="no-underline hover:text-blood hover:underline underline-offset-4 decoration-1 transition-colors"
+    >
+      rss
+    </a>
+  </footer>
+</BaseLayout>

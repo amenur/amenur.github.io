@@ -1,0 +1,54 @@
+---
+title: "Por qué construí una fábrica de software sin rollbacks"
+date: 2026-12-04
+dateLabel: "4 de diciembre de 2026"
+summary: "Notas de cuaderno sobre compuertas deterministas, agentes en Docker y por qué prefiero que main sea aburrido."
+lang: es
+---
+
+import ScrapPage from '../../components/ScrapPage.astro';
+import Polaroid from '../../components/Polaroid.astro';
+import TapePhoto from '../../components/TapePhoto.astro';
+import Signature from '../../components/Signature.astro';
+
+Durante meses vi el mismo patrón repetirse cada vez que dejaba a un agente programar sin freno: **velocidad brutal el martes, incendio en producción el jueves**.
+
+El problema nunca fue la capacidad del modelo. El problema era *confiar en la buena intención en lugar de en compuertas deterministas*.
+
+Así que me propuse una regla casi ridícula: diseñar un flujo donde `main` siga siendo aburrido incluso cuando los agentes abren docenas de PRs a la semana.
+
+### Las cuatro reglas que cambiaron todo
+
+- **Aislamiento real en Docker.** El Builder tiene permisos de escritura sobre el código, pero no tiene token de GitHub. El Evaluator solo puede leer (`:ro`) y revisar de forma independiente.
+- **Compuertas sin bypass.** Nada entra sin pasar `gate.py`: complejidad ciclomática `<= 10`, contrato en `spec.md` y checks declarativos obligatorios.
+- **Veredicto con límite.** Si el Evaluator dice *FAIL*, el Builder reintenta con el motivo exacto hasta tres veces. Si a la tercera no sale limpio, se detiene y llama a un humano.
+- **Bucle cerrado en producción.** Cuando un error llega por el SDK de Sentry a GlitchTip, se abre un issue automático y el fix no puede fusionarse sin un test de regresión que primero *falle en main* y luego *pase en el PR*.
+
+> Al final, ir rápido solo cuenta si no tienes que deshacerlo a las dos de la mañana.
+
+Más de doscientas PRs después, la conclusión es simple: **la disciplina aburrida escala mejor que el heroísmo**.
+
+<p class="diary-aside">PD: reemplaza este post de ejemplo en <code>src/content/thoughts/</code> y añade tus propias fotos en la página siguiente →</p>
+
+<ScrapPage>
+  <Polaroid
+    src="/images/factory-polaroid.svg"
+    alt="Terminal pasando gate.py sin rollbacks"
+    caption="gate.py: PASS"
+    left="4%"
+    top="5%"
+    width="50%"
+    rotate="-2.5deg"
+    sticker="spark"
+  />
+  <TapePhoto
+    src="/images/notebook-sketch.svg"
+    alt="Boceto de flujo de la fábrica en cuaderno"
+    left="38%"
+    top="48%"
+    width="56%"
+    rotate="3deg"
+    aspect="4/3"
+  />
+  <Signature name="amenur" />
+</ScrapPage>

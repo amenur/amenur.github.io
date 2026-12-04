@@ -1,0 +1,37 @@
+---
+interface Props {
+  src: string;
+  alt: string;
+  left?: string;
+  top?: string;
+  width?: string;
+  rotate?: string;
+  aspect?: string;
+}
+
+const {
+  src,
+  alt,
+  left = '52%',
+  top = '8%',
+  width = '44%',
+  rotate = '3.5deg',
+  aspect = '4/3',
+} = Astro.props;
+---
+
+<figure
+  class="scrap-print"
+  style={`left:${left};top:${top};width:${width};rotate:${rotate}`}
+>
+  <img
+    src={src}
+    alt={alt}
+    draggable="false"
+    loading="lazy"
+    decoding="async"
+    class="block w-full object-cover"
+    style={`aspect-ratio:${aspect}`}
+  />
+  <span class="scrap-tape" style="left:31%;top:-9px;rotate:-3deg"></span>
+</figure>

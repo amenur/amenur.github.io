@@ -1,0 +1,19 @@
+---
+interface Props {
+  name?: string;
+}
+
+const { name = 'amenur' } = Astro.props;
+---
+
+<div class="diary-signature">
+  <span>{name}</span>
+  <svg viewBox="0 0 180 22" fill="none" aria-hidden="true">
+    <path
+      d="M6 15 C 48 6, 118 4, 172 10 C 138 14, 72 17, 36 18"
+      stroke="currentColor"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    />
+  </svg>
+</div>

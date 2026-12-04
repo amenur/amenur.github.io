@@ -1,0 +1,47 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import NotebookSpread from '../../components/NotebookSpread.astro';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('thoughts', ({ data }) => !data.draft);
+  return posts.map((post) => ({
+    params: { slug: post.id },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+
+const dateLabel =
+  post.data.dateLabel ??
+  post.data.date.toLocaleDateString(post.data.lang === 'es' ? 'es-ES' : 'en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+---
+
+<BaseLayout
+  title={`${post.data.title} · amenur`}
+  description={post.data.summary}
+  lang={post.data.lang}
+>
+  <header class="w-full max-w-3xl mx-auto pt-8 sm:pt-10 pb-8 sm:pb-12 text-center">
+    <a
+      href="/"
+      class="text-[22px] leading-none text-ink no-underline hover:text-blood transition-colors"
+    >
+      amenur
+    </a>
+  </header>
+
+  <main class="flex-1 w-full max-w-3xl mx-auto">
+    <article>
+      <NotebookSpread title={post.data.title} dateLabel={dateLabel} lang={post.data.lang}>
+        <Content />
+      </NotebookSpread>
+    </article>
+  </main>
+</BaseLayout>
