@@ -14,7 +14,7 @@ const { title, dateLabel, lang = 'es' } = Astro.props;
   data-title={title}
   data-date={dateLabel}
 >
-  <!-- Full semantic content for SEO, screen readers, and source template for pagination -->
+  <!-- Full semantic content for SEO, screen readers, and source template -->
   <div class="sr-only" data-notebook-source>
     <p class="diary-date">{dateLabel}</p>
     <h2>{title}</h2>
@@ -32,343 +32,763 @@ const { title, dateLabel, lang = 'es' } = Astro.props;
 
   <!-- Interactive open notebook -->
   <div class="flex flex-col items-center">
-    <div class="notebook-shell w-full flex justify-center" data-notebook-stage>
-      <div class="notebook-book" data-notebook-book>
-        <div class="notebook-pages-wrap" data-notebook-pages>
-          <!-- Left page (desktop spread only) -->
-          <div
-            class="diary-paper diary-paper-left hidden cursor-pointer"
-            data-page-slot="left"
-            title="Previous page"
-          >
-            <div class="absolute overflow-hidden" data-page-viewport="left">
-              <div class="diary-flow" data-page-flow="left"></div>
-            </div>
-            <span
-              class="absolute bottom-2.5 left-4 font-mono text-[11px] opacity-40 pointer-events-none"
-              data-page-num="left"
-            ></span>
-          </div>
+    <div class="relative" data-notebook-frame>
+      <div
+        aria-hidden="true"
+        class="relative select-none touch-none cursor-grab active:cursor-grabbing"
+        data-notebook-stage
+      >
+        <!-- Burgundy leather cover backing -->
+        <div
+          class="absolute -inset-2.5 bg-[#7d2a24] rounded-[6px] shadow-[0_30px_60px_-30px_rgb(43_37_33/0.7)]"
+        ></div>
 
-          <!-- Center spine shadow (desktop spread only) -->
-          <div class="notebook-spine hidden" data-notebook-spine></div>
+        <!-- Static base sheets under the turning leaves -->
+        <div class="absolute left-0 top-0 hidden" data-base-left></div>
+        <div class="absolute top-0" data-base-right></div>
 
-          <!-- Right / Single page -->
-          <div
-            class="diary-paper diary-paper-right cursor-pointer"
-            data-page-slot="right"
-            title="Next page"
-          >
-            <div class="absolute overflow-hidden" data-page-viewport="right">
-              <div class="diary-flow" data-page-flow="right"></div>
-            </div>
-            <span
-              class="absolute bottom-2.5 right-4 font-mono text-[11px] opacity-40 pointer-events-none"
-              data-page-num="right"
-            ></span>
-          </div>
+        <!-- Dynamic leaves container (3D double-sided leaves on desktop, peel-fold sheets on mobile) -->
+        <div class="absolute inset-0" data-leaves-layer style="perspective: 3600px;"></div>
 
-          <!-- Animated turning page layer -->
-          <div class="page-turn-sheet hidden" data-page-turn></div>
-        </div>
+        <!-- Center spine crease (desktop spread only) -->
+        <div
+          class="absolute top-0 bottom-0 w-10 -ml-5 pointer-events-none hidden"
+          data-notebook-spine
+          style="z-index: 1100; background: linear-gradient(90deg, transparent, rgb(43 37 33 / 0.10) 45%, rgb(43 37 33 / 0.18) 50%, rgb(43 37 33 / 0.10) 55%, transparent);"
+        ></div>
       </div>
     </div>
 
-    <!-- Subtle editorial navigation bar -->
+    <!-- Minimal editorial navigation -->
     <nav
       aria-label="Notebook pages"
-      class="mt-6 flex items-center gap-6 text-[16px] text-ink/75 select-none"
+      class="mt-6 sm:mt-8 flex items-center gap-8 font-mono text-[12px] tracking-[0.06em] text-ink/80 select-none"
     >
       <button
         type="button"
         data-nav="prev"
-        class="px-2 py-1 cursor-pointer hover:text-blood disabled:opacity-25 disabled:cursor-default transition-colors"
+        class="px-2 py-1 cursor-pointer disabled:opacity-25 disabled:cursor-default hover:text-blood transition-colors"
       >
         ← prev
       </button>
-      <span class="font-mono text-[12px] tracking-wide opacity-70" data-nav="indicator">
-        1 / 1
-      </span>
+      <span class="opacity-55" data-nav="indicator">1 / 1</span>
       <button
         type="button"
         data-nav="next"
-        class="px-2 py-1 cursor-pointer hover:text-blood disabled:opacity-25 disabled:cursor-default transition-colors"
+        class="px-2 py-1 cursor-pointer disabled:opacity-25 disabled:cursor-default hover:text-blood transition-colors"
       >
         next →
       </button>
     </nav>
-    <p class="mt-2 text-[13px] opacity-45 hidden sm:block">
-      click a page or use ← / → keys
+    <p class="mt-1.5 text-[12.5px] opacity-40 hidden sm:block">
+      drag a page, click, or use ← / → keys
     </p>
   </div>
 </div>
 
 <script>
+  interface LayoutMetrics {
+    spread: boolean;
+    line: number;
+    fontSize: number;
+    baseline: number;
+    pageW: number;
+    pageH: number;
+    marginLeft: number;
+    textW: number;
+    textH: number;
+  }
+
+  interface DragState {
+    startX: number;
+    dir: 'next' | 'prev' | null;
+    moved: boolean;
+    radius: number;
+    lastX: number;
+    lastT: number;
+    v: number;
+    tilt: number;
+    fold: number;
+  }
+
+  interface PeelAnim {
+    raf: number;
+    finish: () => void;
+  }
+
+  const COL_GAP = 40;
+  const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+
+  function computePeelGeometry(foldX: number, tilt: number, w: number, h: number) {
+    const progress = Math.min(1, Math.max(0, 1 - foldX / w));
+    const curve = Math.sin(Math.PI * progress);
+    const skew = (h / 2) * Math.tan(0.22 * tilt * curve);
+    const topX = foldX + skew;
+    const botX = foldX - skew;
+    const big = 4 * (w + h);
+    const theta = Math.atan2(h, -2 * skew);
+    const cos2 = Math.cos(2 * theta);
+    const sin2 = Math.sin(2 * theta);
+    const cy = h / 2;
+    const tx = foldX - (cos2 * foldX + sin2 * cy);
+    const ty = cy - (sin2 * foldX - cos2 * cy);
+    const shadeTransform = `translate(${foldX}px, ${cy}px) rotate(${Math.atan2(2 * skew, h)}rad) translate(0, ${-h}px)`;
+    const flat = foldX >= w - 0.5;
+
+    return {
+      wrapVisibility: foldX <= 0.5 ? 'hidden' : 'visible',
+      frontClip: flat ? 'none' : `polygon(${-big}px 0, ${topX}px 0, ${botX}px ${h}px, ${-big}px ${h}px)`,
+      flapVisibility: flat ? 'hidden' : 'visible',
+      flapTransform: `matrix(${cos2}, ${sin2}, ${sin2}, ${-cos2}, ${tx}, ${ty})`,
+      flapClip: `polygon(${topX}px 0, ${big}px 0, ${big}px ${h}px, ${botX}px ${h}px)`,
+      shadeTransform,
+      castOpacity: String(Math.min(1, 1.8 * curve)),
+      castVisibility: flat ? 'hidden' : 'visible',
+    };
+  }
+
+  function styleRuledPaper(
+    el: HTMLElement,
+    m: LayoutMetrics,
+    side: 'left' | 'right' | 'single',
+    plain = false,
+  ) {
+    el.className = 'diary-paper absolute inset-0 overflow-hidden';
+    el.style.borderRadius =
+      side === 'right' ? '0 4px 4px 0' : side === 'left' ? '4px 0 0 4px' : '4px';
+    const marginX = plain ? -10 : m.marginLeft - 12;
+    el.style.backgroundImage = [
+      `linear-gradient(90deg, transparent ${marginX}px, rgb(214 96 96 / 0.36) ${marginX}px, rgb(214 96 96 / 0.36) ${marginX + 1.5}px, transparent ${marginX + 1.5}px)`,
+      `repeating-linear-gradient(180deg, transparent 0, transparent ${m.line - 1}px, rgb(120 150 205 / 0.26) ${m.line - 1}px, rgb(120 150 205 / 0.26) ${m.line}px)`,
+    ].join(', ');
+    el.style.backgroundPosition = `0 0, 0 -${m.baseline}px`;
+    el.style.backgroundSize = m.spread
+      ? `100% 100%, 100% calc(100% - ${m.line}px)`
+      : '100% 100%';
+    el.style.backgroundRepeat = 'no-repeat';
+  }
+
+  function applyFlowMetrics(el: HTMLElement, m: LayoutMetrics) {
+    el.style.width = `${m.textW}px`;
+    el.style.height = `${m.textH}px`;
+    el.style.columnWidth = `${m.textW}px`;
+    el.style.columnGap = `${COL_GAP}px`;
+    el.style.fontSize = `${m.fontSize}px`;
+    el.style.setProperty('--line', `${m.line}px`);
+    el.style.setProperty('--page-h', `${m.textH}px`);
+  }
+
+  function createPaperContent(
+    html: string,
+    m: LayoutMetrics,
+    pageIdx: number,
+    totalPages: number,
+    side: 'left' | 'right' | 'single',
+  ): HTMLElement {
+    const paper = document.createElement('div');
+    styleRuledPaper(paper, m, side, false);
+
+    if (pageIdx >= 0 && pageIdx < totalPages) {
+      const vp = document.createElement('div');
+      vp.className = 'absolute overflow-hidden';
+      vp.style.top = `${m.line}px`;
+      vp.style.left = `${m.marginLeft}px`;
+      vp.style.width = `${m.textW}px`;
+      vp.style.height = `${m.textH}px`;
+
+      const flow = document.createElement('div');
+      flow.className = 'diary-flow';
+      applyFlowMetrics(flow, m);
+      flow.style.transform = `translateX(${-pageIdx * (m.textW + COL_GAP)}px)`;
+      flow.innerHTML = html;
+
+      vp.appendChild(flow);
+      paper.appendChild(vp);
+
+      const num = document.createElement('span');
+      num.className = 'absolute bottom-2.5 font-mono text-[11px] opacity-35 pointer-events-none';
+      if (side === 'left') {
+        num.style.left = '14px';
+      } else {
+        num.style.right = '14px';
+      }
+      num.textContent = String(pageIdx + 1);
+      paper.appendChild(num);
+    }
+
+    return paper;
+  }
+
   function initNotebook(root: HTMLElement) {
     const _source = root.querySelector<HTMLElement>('[data-notebook-source]');
     const _measurer = root.querySelector<HTMLElement>('[data-notebook-measurer]');
-    const _leftSlot = root.querySelector<HTMLElement>('[data-page-slot="left"]');
-    const _rightSlot = root.querySelector<HTMLElement>('[data-page-slot="right"]');
-    const _leftVp = root.querySelector<HTMLElement>('[data-page-viewport="left"]');
-    const _rightVp = root.querySelector<HTMLElement>('[data-page-viewport="right"]');
-    const _leftFlow = root.querySelector<HTMLElement>('[data-page-flow="left"]');
-    const _rightFlow = root.querySelector<HTMLElement>('[data-page-flow="right"]');
-    const _leftNum = root.querySelector<HTMLElement>('[data-page-num="left"]');
-    const _rightNum = root.querySelector<HTMLElement>('[data-page-num="right"]');
+    const _frame = root.querySelector<HTMLElement>('[data-notebook-frame]');
+    const _stage = root.querySelector<HTMLElement>('[data-notebook-stage]');
+    const _baseLeft = root.querySelector<HTMLElement>('[data-base-left]');
+    const _baseRight = root.querySelector<HTMLElement>('[data-base-right]');
+    const _leavesLayer = root.querySelector<HTMLElement>('[data-leaves-layer]');
     const _spine = root.querySelector<HTMLElement>('[data-notebook-spine]');
-    const _turnSheet = root.querySelector<HTMLElement>('[data-page-turn]');
     const _prevBtn = root.querySelector<HTMLButtonElement>('[data-nav="prev"]');
     const _nextBtn = root.querySelector<HTMLButtonElement>('[data-nav="next"]');
     const _indicator = root.querySelector<HTMLElement>('[data-nav="indicator"]');
 
     if (
-      !_source || !_measurer || !_leftSlot || !_rightSlot || !_leftVp || !_rightVp ||
-      !_leftFlow || !_rightFlow || !_leftNum || !_rightNum || !_spine || !_turnSheet ||
-      !_prevBtn || !_nextBtn || !_indicator
+      !_source || !_measurer || !_frame || !_stage || !_baseLeft || !_baseRight ||
+      !_leavesLayer || !_spine || !_prevBtn || !_nextBtn || !_indicator
     ) {
       return;
     }
 
-    const source: HTMLElement = _source;
+    const sourceHtml = _source.innerHTML;
     const measurer: HTMLElement = _measurer;
-    const leftSlot: HTMLElement = _leftSlot;
-    const rightSlot: HTMLElement = _rightSlot;
-    const leftVp: HTMLElement = _leftVp;
-    const rightVp: HTMLElement = _rightVp;
-    const leftFlow: HTMLElement = _leftFlow;
-    const rightFlow: HTMLElement = _rightFlow;
-    const leftNum: HTMLElement = _leftNum;
-    const rightNum: HTMLElement = _rightNum;
+    const frame: HTMLElement = _frame;
+    const stage: HTMLElement = _stage;
+    const baseLeft: HTMLElement = _baseLeft;
+    const baseRight: HTMLElement = _baseRight;
+    const leavesLayer: HTMLElement = _leavesLayer;
     const spine: HTMLElement = _spine;
-    const turnSheet: HTMLElement = _turnSheet;
     const prevBtn: HTMLButtonElement = _prevBtn;
     const nextBtn: HTMLButtonElement = _nextBtn;
     const indicator: HTMLElement = _indicator;
 
-    const html = source.innerHTML;
-    measurer.innerHTML = html;
-    leftFlow.innerHTML = html;
-    rightFlow.innerHTML = html;
+    measurer.innerHTML = sourceHtml;
 
-    const COL_GAP = 40;
-    let totalPages = 1;
-    let spread = true;
-    let currentStep = 0; // spread index on desktop, page index on mobile
-    let layout = {
+    let metrics: LayoutMetrics = {
+      spread: true,
       line: 28,
-      fontSize: 17,
+      fontSize: 17.5,
+      baseline: 3,
       pageW: 460,
       pageH: 560,
-      marginLeft: 44,
-      textW: 394,
-      textH: 476,
+      marginLeft: 46,
+      textW: 392,
+      textH: 504,
     };
 
-    function ruledPaperStyle(el: HTMLElement, marginX: number, line: number) {
-      el.style.backgroundImage = [
-        `linear-gradient(90deg, transparent ${marginX}px, rgb(214 96 96 / 0.34) ${marginX}px, rgb(214 96 96 / 0.34) ${marginX + 1}px, transparent ${marginX + 1}px)`,
-        `repeating-linear-gradient(180deg, transparent 0, transparent ${line - 1}px, rgb(120 150 205 / 0.25) ${line - 1}px, rgb(120 150 205 / 0.25) ${line}px)`,
-      ].join(', ');
-      el.style.backgroundPosition = `0 0, 0 ${line - 2}px`;
-      el.style.backgroundSize = `100% 100%, 100% calc(100% - ${line}px)`;
+    let totalPages = 1;
+    let leafCount = 1;
+    let currentPos = 0; // desktop: turned leaves count (0..maxPos); mobile: current page index (0..totalPages-1)
+    let activeDragLeaf: { leaf: number; angle: number } | null = null;
+    let settlingLeaf: number | null = null;
+    let settleTimer: number | undefined;
+    let drag: DragState | null = null;
+    let peelAnim: PeelAnim | null = null;
+
+    const leafEls = new Map<number, HTMLElement>();
+
+    function maxPos(): number {
+      if (!metrics.spread) return Math.max(0, totalPages - 1);
+      // Desktop: initial state pos=0 shows blank/cover-left + page 1 on right leaf 0,
+      // OR let's show page 1 on left & page 2 on right (pos=0) or exact book leaves!
+      // Exact book leaves: leaf r has front = page 2*r (right), back = page 2*r+1 (lands on left).
+      // To start with page 1 on left and page 2 on right, or page 1 on right like original:
+      // Original starts with page 1 on right (pos=0), turning leaf 0 reveals page 2 on left & page 3 on right!
+      return totalPages % 2 === 0 ? leafCount : leafCount - 1;
     }
 
-    function applyFlowVars(el: HTMLElement) {
-      el.style.width = `${layout.textW}px`;
-      el.style.height = `${layout.textH}px`;
-      el.style.columnWidth = `${layout.textW}px`;
-      el.style.columnGap = `${COL_GAP}px`;
-      el.style.fontSize = `${layout.fontSize}px`;
-      el.style.setProperty('--line', `${layout.line}px`);
-      el.style.setProperty('--page-h', `${layout.textH}px`);
+    function cancelPeelAnim() {
+      if (peelAnim) {
+        peelAnim.finish();
+      }
     }
 
-    function maxStep(): number {
-      return spread ? Math.max(0, Math.ceil(totalPages / 2) - 1) : Math.max(0, totalPages - 1);
+    function applyPeelToLeaf(idx: number, foldX: number, tilt: number) {
+      const el = leafEls.get(idx);
+      if (!el) return;
+      const g = computePeelGeometry(foldX, tilt, metrics.pageW, metrics.pageH);
+      el.style.visibility = g.wrapVisibility;
+
+      const front = el.querySelector<HTMLElement>('[data-fold="front"]');
+      const flap = el.querySelector<HTMLElement>('[data-fold="flap"]');
+      const flapShade = el.querySelector<HTMLElement>('[data-fold="flapShade"]');
+      const cast = el.querySelector<HTMLElement>('[data-fold="cast"]');
+
+      if (front) front.style.clipPath = g.frontClip;
+      if (flap) {
+        flap.style.visibility = g.flapVisibility;
+        flap.style.transform = g.flapTransform;
+        flap.style.clipPath = g.flapClip;
+      }
+      if (flapShade) flapShade.style.transform = g.shadeTransform;
+      if (cast) {
+        cast.style.transform = g.shadeTransform;
+        cast.style.opacity = g.castOpacity;
+        cast.style.visibility = g.castVisibility;
+      }
+    }
+
+    function runPeelAnimation(
+      idx: number,
+      fromFold: number,
+      toFold: number,
+      tilt: number,
+      durationMs: number,
+      ease: (t: number) => number,
+      onDone: () => void,
+    ) {
+      cancelPeelAnim();
+      const start = performance.now();
+      let done = false;
+
+      const finish = () => {
+        if (done) return;
+        done = true;
+        cancelAnimationFrame(rafId);
+        peelAnim = null;
+        applyPeelToLeaf(idx, toFold, 0);
+        onDone();
+      };
+
+      const step = (now: number) => {
+        const raw = Math.min(1, (now - start) / Math.max(1, durationMs));
+        const val = fromFold + (toFold - fromFold) * ease(raw);
+        applyPeelToLeaf(idx, val, tilt * (1 - raw));
+        if (raw < 1) {
+          rafId = requestAnimationFrame(step);
+          if (peelAnim) peelAnim.raf = rafId;
+        } else {
+          finish();
+        }
+      };
+
+      let rafId = requestAnimationFrame(step);
+      peelAnim = { raf: rafId, finish };
+    }
+
+    function updateIndicatorAndHash() {
+      const mPos = maxPos();
+      prevBtn.disabled = currentPos <= 0;
+      nextBtn.disabled = currentPos >= mPos;
+
+      if (metrics.spread) {
+        const leftPage = currentPos > 0 ? currentPos * 2 : 0; // 1-based page number on left (0 if empty cover)
+        const rightPage = currentPos * 2 + 1 <= totalPages ? currentPos * 2 + 1 : 0;
+        if (leftPage && rightPage) {
+          indicator.textContent = `${leftPage}–${rightPage} / ${totalPages}`;
+        } else if (rightPage) {
+          indicator.textContent = `${rightPage} / ${totalPages}`;
+        } else {
+          indicator.textContent = `${leftPage} / ${totalPages}`;
+        }
+      } else {
+        indicator.textContent = `${currentPos + 1} / ${totalPages}`;
+      }
+
+      if (currentPos > 0) {
+        history.replaceState(null, '', `#p=${currentPos + 1}`);
+      } else if (window.location.hash.startsWith('#p=')) {
+        history.replaceState(null, '', window.location.pathname);
+      }
+    }
+
+    function updateDesktopLeafStyles() {
+      for (const [idx, el] of leafEls.entries()) {
+        const isDragging = activeDragLeaf?.leaf === idx;
+        const angle = isDragging && activeDragLeaf ? activeDragLeaf.angle : idx < currentPos ? -180 : 0;
+        const lift = isDragging ? Math.sin((-angle / 180) * Math.PI) : 0;
+        const zIndex = isDragging || settlingLeaf === idx ? 1000 : idx < currentPos ? idx + 1 : leafCount - idx + 1;
+
+        el.style.zIndex = String(zIndex);
+        el.style.transition = isDragging
+          ? 'transform 0.14s cubic-bezier(0.2, 0.7, 0.3, 1)'
+          : 'transform 0.75s cubic-bezier(0.22, 0.8, 0.28, 1)';
+        el.style.transform = `rotateY(${angle}deg)`;
+
+        const frontFace = el.querySelector<HTMLElement>('[data-face="front"]');
+        const backFace = el.querySelector<HTMLElement>('[data-face="back"]');
+        const frontShade = el.querySelector<HTMLElement>('[data-shade="front"]');
+        const backShade = el.querySelector<HTMLElement>('[data-shade="back"]');
+        const shadow = `0 6px 28px rgb(43 37 33 / ${(0.22 * lift).toFixed(3)})`;
+
+        if (frontFace) frontFace.style.boxShadow = shadow;
+        if (backFace) backFace.style.boxShadow = shadow;
+        if (frontShade) frontShade.style.opacity = String(lift);
+        if (backShade) backShade.style.opacity = String(lift);
+      }
+    }
+
+    function rebuildVisibleLeaves() {
+      const keep = new Set<number>();
+      for (let r = Math.max(0, currentPos - 2); r <= Math.min(leafCount - 1, currentPos + 1); r++) {
+        keep.add(r);
+      }
+
+      for (const [idx, el] of leafEls.entries()) {
+        if (!keep.has(idx)) {
+          el.remove();
+          leafEls.delete(idx);
+        }
+      }
+
+      for (const r of keep) {
+        if (leafEls.has(r)) continue;
+        const el = metrics.spread ? buildDesktopLeaf(r) : buildMobileLeaf(r);
+        leafEls.set(r, el);
+        leavesLayer.appendChild(el);
+      }
+
+      if (metrics.spread) {
+        updateDesktopLeafStyles();
+      } else {
+        for (const [idx, el] of leafEls.entries()) {
+          el.style.zIndex = String(leafCount - idx + 1);
+          applyPeelToLeaf(idx, idx < currentPos ? 0 : metrics.pageW, 0);
+        }
+      }
+      updateIndicatorAndHash();
+    }
+
+    function buildDesktopLeaf(r: number): HTMLElement {
+      const leaf = document.createElement('div');
+      leaf.className = 'absolute top-0';
+      leaf.style.left = `${metrics.pageW}px`;
+      leaf.style.width = `${metrics.pageW}px`;
+      leaf.style.height = `${metrics.pageH}px`;
+      leaf.style.transformOrigin = 'left center';
+      leaf.style.transformStyle = 'preserve-3d';
+
+      // Front face (right page: 2*r)
+      const front = document.createElement('div');
+      front.dataset.face = 'front';
+      front.className = 'absolute inset-0 transition-shadow duration-500';
+      front.style.backfaceVisibility = 'hidden';
+      front.appendChild(createPaperContent(sourceHtml, metrics, 2 * r, totalPages, 'right'));
+
+      const frontShade = document.createElement('div');
+      frontShade.dataset.shade = 'front';
+      frontShade.className = 'absolute inset-0 pointer-events-none transition-opacity duration-500';
+      frontShade.style.opacity = '0';
+      frontShade.style.background =
+        'linear-gradient(90deg, rgb(43 37 33 / 0.22), rgb(43 37 33 / 0.04) 45%, rgb(255 255 255 / 0.12) 85%, transparent)';
+      front.appendChild(frontShade);
+
+      // Back face (lands on left: 2*r + 1)
+      const back = document.createElement('div');
+      back.dataset.face = 'back';
+      back.className = 'absolute inset-0 transition-shadow duration-500';
+      back.style.backfaceVisibility = 'hidden';
+      back.style.transform = 'rotateY(180deg)';
+      back.appendChild(createPaperContent(sourceHtml, metrics, 2 * r + 1, totalPages, 'left'));
+
+      const backShade = document.createElement('div');
+      backShade.dataset.shade = 'back';
+      backShade.className = 'absolute inset-0 pointer-events-none transition-opacity duration-500';
+      backShade.style.opacity = '0';
+      backShade.style.background =
+        'linear-gradient(270deg, rgb(43 37 33 / 0.16), transparent 60%)';
+      back.appendChild(backShade);
+
+      leaf.appendChild(front);
+      leaf.appendChild(back);
+      return leaf;
+    }
+
+    function buildMobileLeaf(r: number): HTMLElement {
+      const wrap = document.createElement('div');
+      wrap.className = 'absolute inset-0';
+      wrap.style.zIndex = String(leafCount - r + 1);
+
+      const front = document.createElement('div');
+      front.dataset.fold = 'front';
+      front.className = 'absolute inset-0';
+      front.appendChild(createPaperContent(sourceHtml, metrics, r, totalPages, 'single'));
+
+      const cast = document.createElement('div');
+      cast.dataset.fold = 'cast';
+      cast.className = 'absolute left-0 top-0 pointer-events-none';
+      cast.style.width = `${0.28 * metrics.pageW}px`;
+      cast.style.height = `${2 * metrics.pageH}px`;
+      cast.style.transformOrigin = '0 0';
+      cast.style.background =
+        'linear-gradient(90deg, rgb(43 37 33 / 0.32), rgb(43 37 33 / 0.12) 30%, transparent)';
+
+      const flap = document.createElement('div');
+      flap.dataset.fold = 'flap';
+      flap.className = 'absolute inset-0 overflow-hidden';
+      flap.style.transformOrigin = '0 0';
+
+      const backPaper = document.createElement('div');
+      styleRuledPaper(backPaper, metrics, 'single', true);
+      flap.appendChild(backPaper);
+
+      const flapShade = document.createElement('div');
+      flapShade.dataset.fold = 'flapShade';
+      flapShade.className = 'absolute left-0 top-0 pointer-events-none';
+      flapShade.style.width = `${metrics.pageW}px`;
+      flapShade.style.height = `${2 * metrics.pageH}px`;
+      flapShade.style.transformOrigin = '0 0';
+      flapShade.style.background =
+        'linear-gradient(90deg, rgb(43 37 33 / 0.22), rgb(43 37 33 / 0.07) 18%, rgb(255 255 255 / 0.22) 55%, rgb(43 37 33 / 0.05))';
+      flap.appendChild(flapShade);
+
+      wrap.appendChild(front);
+      wrap.appendChild(cast);
+      wrap.appendChild(flap);
+      return wrap;
+    }
+
+    function markSettling(leafIdx: number) {
+      settlingLeaf = leafIdx;
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settlingLeaf = null;
+        if (metrics.spread) updateDesktopLeafStyles();
+      }, 850);
+    }
+
+    function turn(dir: 'next' | 'prev') {
+      const mPos = maxPos();
+      if (!metrics.spread) {
+        cancelPeelAnim();
+        const w = metrics.pageW;
+        if (dir === 'next' && currentPos < mPos) {
+          const leafIdx = currentPos;
+          runPeelAnimation(leafIdx, w, 0, 0.7, 740, easeInOutCubic, () => {
+            currentPos += 1;
+            rebuildVisibleLeaves();
+          });
+        } else if (dir === 'prev' && currentPos > 0) {
+          const leafIdx = currentPos - 1;
+          runPeelAnimation(leafIdx, 0, w, 0.7, 740, easeInOutCubic, () => {
+            currentPos -= 1;
+            rebuildVisibleLeaves();
+          });
+        }
+        return;
+      }
+
+      if (dir === 'next' && currentPos < mPos) {
+        markSettling(currentPos);
+        currentPos += 1;
+        rebuildVisibleLeaves();
+      } else if (dir === 'prev' && currentPos > 0) {
+        markSettling(currentPos - 1);
+        currentPos -= 1;
+        rebuildVisibleLeaves();
+      }
+    }
+
+    function spineOriginX(): number {
+      const rect = stage.getBoundingClientRect();
+      return metrics.spread ? rect.left + metrics.pageW : rect.left;
     }
 
     function computeLayout() {
-      const availW = Math.max(290, root.clientWidth - 12);
-      spread = availW >= 720;
-      const line = spread ? 28 : 26;
-      const fontSize = spread ? 17 : 16;
-      const pageW = Math.floor(Math.min(spread ? availW / 2 : availW, 470));
-      const rows = Math.max(13, Math.min(20, Math.round((1.36 * pageW) / line)));
-      const pageH = rows * line + (spread ? 0 : 12);
-      const marginLeft = pageW < 380 ? 34 : 44;
+      cancelPeelAnim();
+      const availW = Math.max(290, root.clientWidth - 20);
+      const isSpread = availW >= 720;
+      const line = 28;
+      const pageW = Math.floor(Math.min(isSpread ? availW / 2 : availW, 470));
+      const rows = Math.max(12, Math.min(20, Math.round((1.38 * pageW) / line)));
+      const pageH = isSpread ? rows * line : rows * line + 10;
+      const marginLeft = pageW < 380 ? 36 : 46;
       const textW = pageW - marginLeft - 22;
-      const textH = (rows - 2) * line;
+      const textH = (rows - 1 - (isSpread ? 1 : 0)) * line;
 
-      layout = { line, fontSize, pageW, pageH, marginLeft, textW, textH };
+      metrics = {
+        spread: isSpread,
+        line,
+        fontSize: isSpread ? 17.5 : 16.5,
+        baseline: 3,
+        pageW,
+        pageH,
+        marginLeft,
+        textW,
+        textH,
+      };
 
-      applyFlowVars(measurer);
-      applyFlowVars(leftFlow);
-      applyFlowVars(rightFlow);
-
-      // Measure actual paginated column count
+      applyFlowMetrics(measurer, metrics);
       const sw = measurer.scrollWidth;
       totalPages = Math.max(1, Math.round((sw + COL_GAP) / (textW + COL_GAP)));
       if (sw > totalPages * (textW + COL_GAP) - COL_GAP + 4) {
         totalPages += 1;
       }
 
-      const marginRuleX = marginLeft - 12;
+      leafCount = isSpread ? Math.ceil(totalPages / 2) : totalPages;
+      currentPos = Math.min(currentPos, maxPos());
 
-      if (spread) {
-        leftSlot.classList.remove('hidden');
+      const totalW = isSpread ? 2 * pageW : pageW;
+      frame.style.width = `${totalW}px`;
+      stage.style.width = `${totalW}px`;
+      stage.style.height = `${pageH}px`;
+
+      // Base sheets underneath turning leaves
+      baseLeft.innerHTML = '';
+      baseRight.innerHTML = '';
+      if (isSpread) {
+        baseLeft.classList.remove('hidden');
+        baseLeft.style.width = `${pageW}px`;
+        baseLeft.style.height = `${pageH}px`;
+        const bL = document.createElement('div');
+        styleRuledPaper(bL, metrics, 'left', false);
+        baseLeft.appendChild(bL);
+
+        baseRight.style.left = `${pageW}px`;
+        baseRight.style.width = `${pageW}px`;
+        baseRight.style.height = `${pageH}px`;
+        const bR = document.createElement('div');
+        styleRuledPaper(bR, metrics, 'right', false);
+        baseRight.appendChild(bR);
+
         spine.classList.remove('hidden');
-        rightSlot.classList.remove('diary-paper-single');
-        rightSlot.classList.add('diary-paper-right');
-
-        leftSlot.style.width = `${pageW}px`;
-        leftSlot.style.height = `${pageH}px`;
-        rightSlot.style.width = `${pageW}px`;
-        rightSlot.style.height = `${pageH}px`;
-
-        ruledPaperStyle(leftSlot, marginRuleX, line);
-        ruledPaperStyle(rightSlot, marginRuleX, line);
-
-        leftVp.style.top = `${line}px`;
-        leftVp.style.left = `${marginLeft}px`;
-        leftVp.style.width = `${textW}px`;
-        leftVp.style.height = `${textH}px`;
-
-        rightVp.style.top = `${line}px`;
-        rightVp.style.left = `${marginLeft}px`;
-        rightVp.style.width = `${textW}px`;
-        rightVp.style.height = `${textH}px`;
+        spine.style.left = `${pageW}px`;
+        leavesLayer.className = 'absolute inset-0';
       } else {
-        leftSlot.classList.add('hidden');
+        baseLeft.classList.add('hidden');
+        baseRight.style.left = '0px';
+        baseRight.style.width = `${pageW}px`;
+        baseRight.style.height = `${pageH}px`;
+        const bR = document.createElement('div');
+        styleRuledPaper(bR, metrics, 'single', false);
+        baseRight.appendChild(bR);
+
         spine.classList.add('hidden');
-        rightSlot.classList.remove('diary-paper-right');
-        rightSlot.classList.add('diary-paper-single');
-
-        rightSlot.style.width = `${pageW}px`;
-        rightSlot.style.height = `${pageH}px`;
-        ruledPaperStyle(rightSlot, marginRuleX, line);
-
-        rightVp.style.top = `${line}px`;
-        rightVp.style.left = `${marginLeft}px`;
-        rightVp.style.width = `${textW}px`;
-        rightVp.style.height = `${textH}px`;
+        leavesLayer.className = 'absolute inset-0 overflow-hidden';
       }
 
-      currentStep = Math.min(currentStep, maxStep());
-      renderPages();
+      // Reset DOM leaves on layout change
+      for (const el of leafEls.values()) el.remove();
+      leafEls.clear();
+      rebuildVisibleLeaves();
     }
 
-    function renderPages() {
-      const stride = layout.textW + COL_GAP;
-      if (spread) {
-        const leftIdx = currentStep * 2;
-        const rightIdx = leftIdx + 1;
+    // Restore page from URL hash
+    const hashMatch = window.location.hash.match(/^#p=(\d+)$/);
+    if (hashMatch) {
+      currentPos = Math.max(0, parseInt(hashMatch[1], 10) - 1);
+    }
 
-        leftFlow.style.transform = `translateX(${-leftIdx * stride}px)`;
-        leftNum.textContent = `${leftIdx + 1}`;
+    // Pointer drag & click interaction (desktop 3D grab + mobile peel drag)
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('a')) return;
+      cancelPeelAnim();
+      const rect = stage.getBoundingClientRect();
+      const relX = e.clientX - spineOriginX();
+      const now = performance.now();
+      const tilt = Math.max(
+        -1,
+        Math.min(1, (e.clientY - rect.top - metrics.pageH / 2) / (metrics.pageH / 2)),
+      );
+      drag = {
+        startX: relX,
+        dir: null,
+        moved: false,
+        radius: 1,
+        lastX: e.clientX,
+        lastT: now,
+        v: 0,
+        tilt,
+        fold: metrics.pageW,
+      };
+      stage.setPointerCapture(e.pointerId);
+    });
 
-        if (rightIdx < totalPages) {
-          rightFlow.style.visibility = 'visible';
-          rightFlow.style.transform = `translateX(${-rightIdx * stride}px)`;
-          rightNum.textContent = `${rightIdx + 1}`;
-          indicator.textContent = `${leftIdx + 1}–${rightIdx + 1} / ${totalPages}`;
-        } else {
-          rightFlow.style.visibility = 'hidden';
-          rightNum.textContent = '';
-          indicator.textContent = `${leftIdx + 1} / ${totalPages}`;
+    stage.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const now = performance.now();
+      const dt = Math.max(1, now - drag.lastT);
+      drag.v = 0.6 * drag.v + ((e.clientX - drag.lastX) / dt) * 0.4;
+      drag.lastX = e.clientX;
+      drag.lastT = now;
+
+      const w = metrics.pageW;
+      const dx = e.clientX - spineOriginX() - drag.startX;
+
+      if (!drag.dir) {
+        if (Math.abs(dx) < 5) return;
+        const dir: 'next' | 'prev' = dx < 0 ? 'next' : 'prev';
+        if ((dir === 'next' && currentPos >= maxPos()) || (dir === 'prev' && currentPos <= 0)) {
+          drag = null;
+          return;
         }
-      } else {
-        rightFlow.style.visibility = 'visible';
-        rightFlow.style.transform = `translateX(${-currentStep * stride}px)`;
-        rightNum.textContent = `${currentStep + 1}`;
-        indicator.textContent = `${currentStep + 1} / ${totalPages}`;
+        drag.dir = dir;
+        if (metrics.spread) {
+          drag.radius = Math.max(Math.abs(drag.startX), 0.3 * w);
+        } else {
+          drag.fold = dir === 'next' ? w : 0;
+        }
       }
 
-      prevBtn.disabled = currentStep <= 0;
-      nextBtn.disabled = currentStep >= maxStep();
+      drag.moved = true;
 
-      const pageHash = spread ? currentStep * 2 + 1 : currentStep + 1;
-      if (pageHash > 1) {
-        history.replaceState(null, '', `#p=${pageHash}`);
-      } else if (window.location.hash.startsWith('#p=')) {
-        history.replaceState(null, '', window.location.pathname);
+      if (!metrics.spread) {
+        const leafIdx = drag.dir === 'next' ? currentPos : currentPos - 1;
+        drag.fold = Math.max(0, Math.min(w, drag.dir === 'next' ? w + dx / 2 : dx));
+        applyPeelToLeaf(leafIdx, drag.fold, drag.tilt);
+        return;
       }
-    }
 
-    let animTimer: number | undefined;
-    function animateTurn(dir: 'next' | 'prev') {
-      if (!spread) return;
-      window.clearTimeout(animTimer);
-      turnSheet.classList.remove('hidden', 'page-turn-next', 'page-turn-prev');
-      turnSheet.classList.add(dir === 'next' ? 'page-turn-next' : 'page-turn-prev');
-      turnSheet.style.transition = 'none';
-      turnSheet.style.opacity = '0.92';
-      turnSheet.style.transform = 'rotateY(0deg)';
-      void turnSheet.offsetWidth;
-      turnSheet.style.transition = 'transform 360ms cubic-bezier(0.32, 0.72, 0.24, 1), opacity 360ms ease';
-      turnSheet.style.transform = dir === 'next' ? 'rotateY(-160deg)' : 'rotateY(160deg)';
-      turnSheet.style.opacity = '0';
-      animTimer = window.setTimeout(() => {
-        turnSheet.classList.add('hidden');
-      }, 370);
-    }
-
-    function go(dir: 'next' | 'prev') {
-      if (dir === 'next' && currentStep < maxStep()) {
-        animateTurn('next');
-        currentStep += 1;
-        renderPages();
-      } else if (dir === 'prev' && currentStep > 0) {
-        animateTurn('prev');
-        currentStep -= 1;
-        renderPages();
-      }
-    }
-
-    // Restore hash page if present
-    const m = window.location.hash.match(/^#p=(\d+)$/);
-    if (m) {
-      const p = Math.max(1, parseInt(m[1], 10));
-      currentStep = window.innerWidth >= 760 ? Math.floor((p - 1) / 2) : p - 1;
-    }
-
-    prevBtn.addEventListener('click', () => go('prev'));
-    nextBtn.addEventListener('click', () => go('next'));
-
-    leftSlot.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('a')) return;
-      go('prev');
+      const cosVal = Math.max(-1, Math.min(1, (drag.dir === 'next' ? 1 : -1) + dx / drag.radius));
+      const angle = -(180 * Math.acos(cosVal)) / Math.PI;
+      activeDragLeaf = { leaf: drag.dir === 'next' ? currentPos : currentPos - 1, angle };
+      updateDesktopLeafStyles();
     });
 
-    rightSlot.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('a')) return;
-      if (!spread) {
-        const rect = rightSlot.getBoundingClientRect();
+    stage.addEventListener('pointerup', (e) => {
+      const d = drag;
+      drag = null;
+      if (!d) return;
+
+      if (!metrics.spread && d.moved && d.dir) {
+        const w = metrics.pageW;
+        const commit =
+          d.dir === 'next'
+            ? d.v < -0.25 || (d.fold < 0.72 * w && d.v < 0.25)
+            : d.v > 0.25 || (d.fold > 0.3 * w && d.v > -0.25);
+        const leafIdx = d.dir === 'next' ? currentPos : currentPos - 1;
+        const targetFold = (d.dir === 'next') === commit ? 0 : w;
+        const dur = 180 + (420 * Math.abs(targetFold - d.fold)) / w;
+        runPeelAnimation(leafIdx, d.fold, targetFold, d.tilt, dur, easeOutCubic, () => {
+          if (commit) {
+            currentPos = d.dir === 'next' ? currentPos + 1 : currentPos - 1;
+            rebuildVisibleLeaves();
+          }
+        });
+        return;
+      }
+
+      if (!d.moved || !activeDragLeaf) {
+        activeDragLeaf = null;
+        if (metrics.spread) updateDesktopLeafStyles();
+        const rect = stage.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
-        go(clickX < rect.width * 0.35 ? 'prev' : 'next');
+        const isNext = metrics.spread ? clickX > rect.width / 2 : clickX > 0.35 * rect.width;
+        turn(isNext ? 'next' : 'prev');
+        return;
+      }
+
+      const commit =
+        d.dir === 'next'
+          ? d.v < -0.35 || (activeDragLeaf.angle < -90 && d.v < 0.35)
+          : d.v > 0.35 || (activeDragLeaf.angle > -90 && d.v > -0.35);
+
+      const leafIdx = activeDragLeaf.leaf;
+      activeDragLeaf = null;
+      markSettling(leafIdx);
+
+      if (commit) {
+        currentPos = d.dir === 'next' ? currentPos + 1 : currentPos - 1;
+        rebuildVisibleLeaves();
       } else {
-        go('next');
+        updateDesktopLeafStyles();
       }
     });
+
+    stage.addEventListener('pointercancel', () => {
+      drag = null;
+      activeDragLeaf = null;
+      if (metrics.spread) updateDesktopLeafStyles();
+    });
+
+    prevBtn.addEventListener('click', () => turn('prev'));
+    nextBtn.addEventListener('click', () => turn('next'));
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight') go('next');
-      if (e.key === 'ArrowLeft') go('prev');
+      if (e.key === 'ArrowRight') turn('next');
+      if (e.key === 'ArrowLeft') turn('prev');
     });
-
-    // Touch swipe for mobile
-    let touchStartX = 0;
-    let touchStartY = 0;
-    rightSlot.addEventListener('touchstart', (e) => {
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
-    }, { passive: true });
-    rightSlot.addEventListener('touchend', (e) => {
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-        go(dx < 0 ? 'next' : 'prev');
-      }
-    }, { passive: true });
 
     const ro = new ResizeObserver(() => computeLayout());
     ro.observe(root);
