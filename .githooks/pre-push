@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[pre-push] Running deterministic verification: check + build + Playwright E2E..."
+bun run check
+bun run build
+bun run test:e2e
+echo "[pre-push] All deterministic checks passed."
