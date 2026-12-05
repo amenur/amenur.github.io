@@ -155,6 +155,8 @@ const { title, dateLabel, lang = 'es' } = Astro.props;
     plain = false,
   ) {
     el.className = 'diary-paper absolute inset-0 overflow-hidden';
+    el.style.position = 'absolute';
+    el.style.inset = '0';
     el.style.borderRadius =
       side === 'right' ? '0 4px 4px 0' : side === 'left' ? '4px 0 0 4px' : '4px';
     const marginX = plain ? -10 : m.marginLeft - 12;
