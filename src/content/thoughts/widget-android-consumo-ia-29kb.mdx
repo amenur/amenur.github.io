@@ -7,7 +7,6 @@ lang: es
 ---
 
 import ScrapPage from '../../components/ScrapPage.astro';
-import Polaroid from '../../components/Polaroid.astro';
 import TapePhoto from '../../components/TapePhoto.astro';
 import Signature from '../../components/Signature.astro';
 
@@ -37,23 +36,22 @@ El proyecto es abierto bajo licencia MIT en [amenur/ai-usage-android-widget](htt
 <p class="diary-aside">PD: al final lo difícil no fue compilar el APK sin Gradle, sino aceptar que el móvil no necesitaba hacer casi nada →</p>
 
 <ScrapPage>
-  <Polaroid
-    src="/images/widget-polaroid.svg"
-    alt="Vista previa del widget Android de 29 KB con cuotas de Antigravity, Claude, Codex y OpenCode"
-    caption="29 KB · 0 deps"
+  <TapePhoto
+    src="/images/widget-android-real.jpg"
+    alt="Captura real del widget Android de 29 KB mostrando cuotas de Antigravity, Claude, Codex y OpenCode"
     left="4%"
-    top="5%"
-    width="50%"
-    rotate="-2.5deg"
-    sticker="spark"
+    top="4%"
+    width="40%"
+    rotate="-2deg"
+    aspect="939/2000"
   />
   <TapePhoto
     src="/images/widget-sketch.svg"
     alt="Esquema en cuaderno: PC en Python hacia Tailscale y APK de 29 KB"
-    left="38%"
-    top="48%"
-    width="56%"
-    rotate="3deg"
+    left="46%"
+    top="46%"
+    width="50%"
+    rotate="2.5deg"
     aspect="4/3"
   />
   <Signature name="amenur" />
