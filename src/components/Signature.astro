@@ -1,12 +1,13 @@
 ---
 interface Props {
   name?: string;
+  compact?: boolean;
 }
 
-const { name = 'amenur' } = Astro.props;
+const { name = 'amenur', compact = false } = Astro.props;
 ---
 
-<div class="diary-signature">
+<div class:list={['diary-signature', compact && 'is-compact']}>
   <span>{name}</span>
   <svg viewBox="0 0 180 22" fill="none" aria-hidden="true">
     <path

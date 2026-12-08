@@ -345,6 +345,18 @@
   rotate: -4deg;
 }
 
+.diary-signature.is-compact {
+  width: 24%;
+  bottom: 1.5%;
+  right: 4%;
+  z-index: 3;
+  rotate: -3deg;
+}
+
+.diary-signature.is-compact span {
+  font-size: 1.08em;
+}
+
 .diary-signature span {
   font-family: var(--font-hand);
   font-size: 1.75em;
