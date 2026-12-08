@@ -266,6 +266,7 @@
   -webkit-column-break-before: always;
   break-inside: avoid;
   position: relative;
+  overflow: clip;
 }
 
 .scrap-page figure {

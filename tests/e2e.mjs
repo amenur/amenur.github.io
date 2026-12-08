@@ -170,13 +170,25 @@ async function assertPostPage(page, baseUrl, postPath, { name, width, height, sp
   }
   const imgStats = await page.evaluate(() => {
     const imgs = [...document.querySelectorAll('[data-leaves-layer] img')];
-    return imgs.map((im) => ({ src: im.getAttribute('src'), complete: im.complete, w: im.naturalWidth }));
+    return imgs.map((im) => {
+      const r = im.getBoundingClientRect();
+      const stage = document.querySelector('[data-notebook-stage]')?.getBoundingClientRect();
+      const onStage = Boolean(
+        stage && r.width > 10 && r.height > 10 && r.right > stage.left && r.left < stage.right && r.bottom > stage.top && r.top < stage.bottom
+      );
+      return { src: im.getAttribute('src'), complete: im.complete, w: im.naturalWidth, onStage };
+    });
   });
   assert.ok(imgStats.length > 0, `[${name}] expected scrapbook images on final spread`);
   for (const im of imgStats) {
     assert.ok(im.complete && im.w > 0, `[${name}] broken image on ${postPath}: ${JSON.stringify(im)}`);
   }
-  console.log(`PASS [${name} ${width}x${height}] ${postPath} paper=${Math.round(paperMetrics.first.w)}x${Math.round(paperMetrics.first.h)} imgs=${imgStats.length}`);
+  assert.ok(
+    imgStats.some((im) => im.onStage),
+    `[${name}] final page of ${postPath} appears blank (no scrapbook image visible on stage; indicator=${(await indicator.textContent())?.trim()})`,
+  );
+  const finalInd = (await indicator.textContent())?.trim() || '';
+  console.log(`PASS [${name} ${width}x${height}] ${postPath} final=${finalInd} paper=${Math.round(paperMetrics.first.w)}x${Math.round(paperMetrics.first.h)} imgs=${imgStats.length}`);
 }
 
 async function main() {
