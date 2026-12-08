@@ -2,24 +2,24 @@
 title: "Un widget Android de 29 KB para ver todo mi consumo de IA de un vistazo"
 date: 2026-12-08
 dateLabel: "8 de diciembre de 2026"
-summary: "Cómo pasé de pensar en una app compleja a un servidor Python sin dependencias y un APK mínimo por Tailscale para vigilar Antigravity, Claude, Codex y OpenCode."
+summary: "Uso T3Code a diario y muchas veces trabajo desde el móvil, donde no puedo ver el consumo. Así nació este widget Android de 29 KB por Tailscale para vigilar tokens, coste API y cuotas."
 lang: es
 ---
 
 import ScrapPage from '../../components/ScrapPage.astro';
 import Signature from '../../components/Signature.astro';
 
-Cuando programas todos los días saltando entre **Antigravity (Google)**, **Claude**, **Codex** y **OpenCode**, pierdes rápido la noción de dos cosas: cuántos tokens estás moviendo (y cuánto costarían a tarifa oficial de API) y cuánta cuota real te queda antes del próximo reset.
+En mi día a día trabajo con **T3Code** (donde voy alternando modelos de Antigravity/Google, Claude, Codex y OpenCode según la tarea). El problema es que muchas veces trabajo directamente **desde el móvil**, y ahí no puedo consultar el panel de consumo ni ver qué cuota real me queda antes del próximo reset (menos aún con los modelos de Antigravity).
 
-No quería abrir cuatro paneles distintos ni entrar en una app cada vez que quisiera comprobarlo. Quería verlo de reojo en la pantalla de inicio de mi Android.
+Tampoco quería abrir una app cada vez que quisiera comprobarlo. Quería verlo de reojo en la pantalla de inicio de mi Android: tokens consumidos, equivalente en costes reales de API y cuota restante.
 
 ### Quitar piezas antes de escribir código
 
-La primera tentación siempre es montar una app Android completa con Gradle, Jetpack Compose, pantallas de detalle y toda la lógica de cálculo dentro del teléfono. Pero el móvil no tiene ni los logs ni las credenciales: todo eso ya vive en el ordenador donde programo.
+La primera tentación siempre es montar una app Android completa con Gradle, Jetpack Compose, pantallas de detalle y toda la lógica de cálculo dentro del teléfono. Pero el móvil no tiene ni los registros de T3Code ni las credenciales: todo eso ya vive en el ordenador donde corre el servidor.
 
 Así que lo dividí en las dos piezas más pequeñas posibles:
 
-- **Un servidor ligero en el PC (`server/`).** Escrito solo con la librería estándar de Python 3, sin dependencias externas. Cada 60 segundos lee en modo solo lectura los registros locales de cada herramienta, consulta la cuota oficial de Antigravity con `agy usage --json`, normaliza los tokens cacheados para no contar dos veces y guarda un snapshot atómico (`chmod 0600`).
+- **Un servidor ligero en el PC (`server/`).** Escrito solo con la librería estándar de Python 3, sin dependencias externas. Cada 60 segundos lee en modo solo lectura los registros locales de T3Code y sus proveedores, consulta la cuota oficial de Antigravity con `agy usage --json`, normaliza los tokens cacheados para no contar dos veces y guarda un snapshot atómico (`chmod 0600`).
 - **Un widget Android de 29 KB (`android/`).** Compilado en cuatro segundos directamente con las herramientas del Android SDK (`aapt2`, `javac`, `d8` y `apksigner`), sin Gradle ni librerías de terceros. No guarda claves ni hace cálculos: solo pide las filas ya formateadas a través de Tailscale y las dibuja en el escritorio.
 
 ### Tres decisiones pequeñas que lo hacen fiable
