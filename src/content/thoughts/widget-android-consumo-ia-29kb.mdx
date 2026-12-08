@@ -7,7 +7,6 @@ lang: es
 ---
 
 import ScrapPage from '../../components/ScrapPage.astro';
-import TapePhoto from '../../components/TapePhoto.astro';
 import Signature from '../../components/Signature.astro';
 
 Cuando programas todos los días saltando entre **Antigravity (Google)**, **Claude**, **Codex** y **OpenCode**, pierdes rápido la noción de dos cosas: cuántos tokens estás moviendo (y cuánto costarían a tarifa oficial de API) y cuánta cuota real te queda antes del próximo reset.
@@ -36,23 +35,19 @@ El proyecto es abierto bajo licencia MIT en [amenur/ai-usage-android-widget](htt
 <p class="diary-aside">PD: al final lo difícil no fue compilar el APK sin Gradle, sino aceptar que el móvil no necesitaba hacer casi nada →</p>
 
 <ScrapPage>
-  <TapePhoto
-    src="/images/widget-android-real.jpg"
-    alt="Captura real del widget Android de 29 KB mostrando cuotas de Antigravity, Claude, Codex y OpenCode"
-    left="4%"
-    top="4%"
-    width="40%"
-    rotate="-2deg"
-    aspect="939/2000"
-  />
-  <TapePhoto
-    src="/images/widget-sketch.svg"
-    alt="Esquema en cuaderno: PC en Python hacia Tailscale y APK de 29 KB"
-    left="46%"
-    top="46%"
-    width="50%"
-    rotate="2.5deg"
-    aspect="4/3"
-  />
+  <figure
+    class="scrap-print"
+    style="left:50%;top:2%;height:94%;transform:translateX(-50%);rotate:-0.6deg;padding:8px;"
+  >
+    <img
+      src="/images/widget-android-real.jpg"
+      alt="Captura real del widget Android de 29 KB mostrando cuotas de Antigravity, Claude, Codex y OpenCode"
+      draggable="false"
+      loading="lazy"
+      decoding="async"
+      style="display:block;height:100%;width:auto;max-width:100%;object-fit:contain;"
+    />
+    <span class="scrap-tape" style="left:31%;top:-9px;rotate:-2deg"></span>
+  </figure>
   <Signature name="amenur" />
 </ScrapPage>
