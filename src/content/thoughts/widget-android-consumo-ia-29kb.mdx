@@ -1,0 +1,60 @@
+---
+title: "Un widget Android de 29 KB para ver todo mi consumo de IA de un vistazo"
+date: 2026-12-08
+dateLabel: "8 de diciembre de 2026"
+summary: "Cómo pasé de pensar en una app compleja a un servidor Python sin dependencias y un APK mínimo por Tailscale para vigilar Antigravity, Claude, Codex y OpenCode."
+lang: es
+---
+
+import ScrapPage from '../../components/ScrapPage.astro';
+import Polaroid from '../../components/Polaroid.astro';
+import TapePhoto from '../../components/TapePhoto.astro';
+import Signature from '../../components/Signature.astro';
+
+Cuando programas todos los días saltando entre **Antigravity (Google)**, **Claude**, **Codex** y **OpenCode**, pierdes rápido la noción de dos cosas: cuántos tokens estás moviendo (y cuánto costarían a tarifa oficial de API) y cuánta cuota real te queda antes del próximo reset.
+
+No quería abrir cuatro paneles distintos ni entrar en una app cada vez que quisiera comprobarlo. Quería verlo de reojo en la pantalla de inicio de mi Android.
+
+### Quitar piezas antes de escribir código
+
+La primera tentación siempre es montar una app Android completa con Gradle, Jetpack Compose, pantallas de detalle y toda la lógica de cálculo dentro del teléfono. Pero el móvil no tiene ni los logs ni las credenciales: todo eso ya vive en el ordenador donde programo.
+
+Así que lo dividí en las dos piezas más pequeñas posibles:
+
+- **Un servidor ligero en el PC (`server/`).** Escrito solo con la librería estándar de Python 3, sin dependencias externas. Cada 60 segundos lee en modo solo lectura los registros locales de cada herramienta, consulta la cuota oficial de Antigravity con `agy usage --json`, normaliza los tokens cacheados para no contar dos veces y guarda un snapshot atómico (`chmod 0600`).
+- **Un widget Android de 29 KB (`android/`).** Compilado en cuatro segundos directamente con las herramientas del Android SDK (`aapt2`, `javac`, `d8` y `apksigner`), sin Gradle ni librerías de terceros. No guarda claves ni hace cálculos: solo pide las filas ya formateadas a través de Tailscale y las dibuja en el escritorio.
+
+### Tres decisiones pequeñas que lo hacen fiable
+
+- **Una barra siempre significa cuota restante.** Llena es 100 % disponible; vacía es agotada. Si un proveedor no expone cuota en local, la barra se oculta y solo se ven tokens y coste. Y si una fuente falla o lleva más de una hora sin refrescarse, el widget avisa en lugar de inventarse un `$0.00`.
+- **Útil incluso cuando el ordenador duerme.** El teléfono guarda el último JSON recibido en caché local y se actualiza cada 15 minutos en segundo plano. Además, los botones **Hoy / 7d / 30d** y **`↻`** funcionan directamente sobre el widget sin abrir ninguna app; si hace falta ver el desglose por modelo, un toque en *Detalle* abre el panel web.
+- **Cero secretos en el móvil.** Las credenciales de los proveedores nunca salen del ordenador. El widget solo recibe totales y porcentajes dentro de la red privada de Tailscale.
+
+> Si el servidor decide qué texto, porcentaje y color se pintan, puedes añadir un proveedor nuevo sin volver a compilar Android.
+
+El proyecto es abierto bajo licencia MIT en [amenur/ai-usage-android-widget](https://github.com/amenur/ai-usage-android-widget), con una explicación visual interactiva de la arquitectura en `docs/architecture.html`.
+
+<p class="diary-aside">PD: al final lo difícil no fue compilar el APK sin Gradle, sino aceptar que el móvil no necesitaba hacer casi nada →</p>
+
+<ScrapPage>
+  <Polaroid
+    src="/images/widget-polaroid.svg"
+    alt="Vista previa del widget Android de 29 KB con cuotas de Antigravity, Claude, Codex y OpenCode"
+    caption="29 KB · 0 deps"
+    left="4%"
+    top="5%"
+    width="50%"
+    rotate="-2.5deg"
+    sticker="spark"
+  />
+  <TapePhoto
+    src="/images/widget-sketch.svg"
+    alt="Esquema en cuaderno: PC en Python hacia Tailscale y APK de 29 KB"
+    left="38%"
+    top="48%"
+    width="56%"
+    rotate="3deg"
+    aspect="4/3"
+  />
+  <Signature name="amenur" />
+</ScrapPage>

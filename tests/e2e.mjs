@@ -5,7 +5,10 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 const DIST_DIR = path.resolve('dist');
-const POST_PATH = '/thoughts/por-que-construi-una-fabrica-sin-rollbacks/';
+const POST_PATHS = [
+  '/thoughts/por-que-construi-una-fabrica-sin-rollbacks/',
+  '/thoughts/widget-android-consumo-ia-29kb/',
+];
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -53,12 +56,23 @@ async function assertViewport(browser, baseUrl, { name, width, height, spread })
   // 1. Homepage check
   const homeRes = await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
   assert.equal(homeRes?.status(), 200, `[${name}] homepage must return 200`);
-  const postLink = page.locator(`a[href*="${POST_PATH.replace(/\/$/, '')}"]`).first();
-  assert.equal(await postLink.count(), 1, `[${name}] homepage must link to sample thought`);
+  for (const postPath of POST_PATHS) {
+    const postLink = page.locator(`a[href*="${postPath.replace(/\/$/, '')}"]`).first();
+    assert.equal(await postLink.count(), 1, `[${name}] homepage must link to ${postPath}`);
+  }
 
+  for (const postPath of POST_PATHS) {
+    await assertPostPage(page, baseUrl, postPath, { name, width, height, spread });
+  }
+
+  assert.deepEqual(errors, [], `[${name}] console/page errors detected: ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function assertPostPage(page, baseUrl, postPath, { name, width, height, spread }) {
   // 2. Notebook post check
-  const postRes = await page.goto(`${baseUrl}${POST_PATH}`, { waitUntil: 'networkidle' });
-  assert.equal(postRes?.status(), 200, `[${name}] post page must return 200`);
+  const postRes = await page.goto(`${baseUrl}${postPath}`, { waitUntil: 'networkidle' });
+  assert.equal(postRes?.status(), 200, `[${name}] post page ${postPath} must return 200`);
   await page.waitForSelector('[data-leaves-layer] .diary-paper', { timeout: 5000 });
 
   // No horizontal overflow
@@ -160,12 +174,9 @@ async function assertViewport(browser, baseUrl, { name, width, height, spread })
   });
   assert.ok(imgStats.length > 0, `[${name}] expected scrapbook images on final spread`);
   for (const im of imgStats) {
-    assert.ok(im.complete && im.w > 0, `[${name}] broken image: ${JSON.stringify(im)}`);
+    assert.ok(im.complete && im.w > 0, `[${name}] broken image on ${postPath}: ${JSON.stringify(im)}`);
   }
-
-  assert.deepEqual(errors, [], `[${name}] console/page errors detected: ${errors.join('; ')}`);
-  await context.close();
-  console.log(`PASS [${name} ${width}x${height}] paper=${Math.round(paperMetrics.first.w)}x${Math.round(paperMetrics.first.h)} imgs=${imgStats.length}`);
+  console.log(`PASS [${name} ${width}x${height}] ${postPath} paper=${Math.round(paperMetrics.first.w)}x${Math.round(paperMetrics.first.h)} imgs=${imgStats.length}`);
 }
 
 async function main() {
